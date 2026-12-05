@@ -20,7 +20,11 @@ The programs to calculate the 3D models live in proj/calc.
 
 When I did this back in 1994 I did not even think about publishing this on the internet...
 
-It is 2026 an I did some improvements to control the program via command line arguments.
+It is 2026 an I did some clean ups and improvements to control the program via command line arguments.
+
+The program should no work on any linux box with X11 (or X11 compatibility over Wayland).
+
+WSL should also be fine.
 
 Use "./proj -h" to get a short usage hint.
 
