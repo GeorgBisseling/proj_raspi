@@ -13,6 +13,8 @@ x11proto-input-dev
 x11proto-kb-dev
 x11proto-render-dev
 x11proto-xext-dev
+libx11-dev
+
 
 The 3D models live in proj/data.
 
