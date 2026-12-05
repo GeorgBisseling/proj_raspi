@@ -18,9 +18,11 @@ The 3D models live in proj/data.
 
 The programs to calculate the 3D models live in proj/calc.
 
-All the programs have hardcoded file names and code that can be commented out and back in.
-
-Bad style!
-
 When I did this back in 1994 I did not even think about publishing this on the internet...
+
+It is 2026 an I did some improvements to control the program via command line arguments.
+
+Use "./proj -h" to get a short usage hint.
+
+Enjoy!
 
