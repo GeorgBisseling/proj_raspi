@@ -22,7 +22,7 @@ When I did this back in 1994 I did not even think about publishing this on the i
 
 It is 2026 an I did some clean ups and improvements to control the program via command line arguments.
 
-The program should no work on any linux box with X11 (or X11 compatibility over Wayland).
+The program should now work not only on 32 bit and 64 bit Raspberry Pis but on any linux box with X11 (or X11 compatibility over Wayland).
 
 WSL should also be fine.
 
