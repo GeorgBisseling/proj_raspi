@@ -1,139 +1,98 @@
 #include "matrices.h"
-#include <assert.h>
-#include <string.h>
-#include <stdlib.h>
+#include <cassert>
+#include <cstring>
+#include <cstdlib>
+#include <algorithm>
 
 // #define MATDEBUG
-
-vector matrix::dummyvector=vector(0);
 
 //// De- und Konstruktoren
 
 matrix::matrix( int d )                    // Quadratische bzw leere Matrix
 {
-  int i;
-  dim=0;k=0;
+  dim=0;
   if (d==0) return;
-  k=(vector*)calloc( d , sizeof( vector ) );
-  for(i=0;i<d;i++) k[i]=vector(d);dim=d;
+  k.resize(d);
+  for(int i=0;i<d;i++) k[i]=vector(d);
+  dim=d;
 }
-
-
-
 
 matrix::matrix( int nr , int nc , scalar* s) // Init mit Zeiger auf C-Matrix
 {
-  int i;
-  dim=0;k=0;
+  dim=0;
   if ( (nr==0)||(nc==0) ) return;
-  k=(vector*)calloc( nr , sizeof( vector ) );
-  if   (s!=0) for(i=0;i<nr;i++) k[i]=vector( nc , s+(i*nc) );
-  else        for(i=0;i<nr;i++) k[i]=vector( nc );
+  k.resize(nr);
+  if   (s!=0) for(int i=0;i<nr;i++) k[i]=vector( nc , s+(i*nc) );
+  else        for(int i=0;i<nr;i++) k[i]=vector( nc );
   dim=nr;
 }
 
 matrix::matrix(int nr , int nc)
 {
-  int i;
-  dim=0;k=0;
+  dim=0;
   if ( (nr==0)||(nc==0) ) return;
-  k=(vector*)calloc( nr , sizeof( vector ) );
-  for(i=0;i<nr;i++) k[i]=vector( nc );
+  k.resize(nr);
+  for(int i=0;i<nr;i++) k[i]=vector( nc );
   dim=nr;
 }
 
-
-matrix::matrix( int nr ,  const vector* v         ) // Init mit Zeilenvektoren
+matrix::matrix( int nr , const vector* v )  // Init mit Zeilenvektoren
 {
-  int i;
-  dim=0;k=0;
+  dim=0;
   if ((nr==0)||(v==0)) return;
-  k=(vector*)calloc( nr , sizeof( vector ) );
-  for(i=0;i<nr;i++) k[i]=v[i];dim=nr;
+  k.resize(nr);
+  for(int i=0;i<nr;i++) k[i]=v[i];
+  dim=nr;
 }
 
-matrix::matrix( const matrix& m)
-{
-  int i;
-  dim=0;k=0;
-
-  if (!m.is_usable()) return;
-
-  k=(vector*)calloc( m.dim , sizeof(vector) );
-
-  for(i=0;i<m.dim;i++) k[i]=m.k[i];
-  dim=m.dim;
-}
-
-
-matrix::~matrix()                             // Destruktor
-{
-  int i;
-  if (k==NULL) return;
-  for(i=0;i<dim;i++) k[i].vector::~vector();
-  free(k);dim=0;k=0;
-}
+matrix::matrix( const matrix& m) = default; // Mitgliedweise Kopie reicht
 
 //// Der Zuweisungsoperator
 
 matrix& matrix::operator  =(const matrix& m)
 {
-  int i;
-  if (k!=NULL) 
-    {
-      for(i=0;i<dim;i++) k[i].vector::~vector();
-      free(k);
-    }
-
-  dim=0;k=0;
-  if (m.getrows()==0) return *this;
-  k=(vector*)calloc( m.getrows() , sizeof(vector) );
-  //k=new vector[m.getrows()];
-  dim=m.getrows();
-  for(i=0;i<dim;i++) k[i]=m.k[i];
+  if (m.getrows()==0) { k.clear(); dim=0; return *this; }
+  k=m.k;              // vector-Zuweisung nutzt vorhandene Allokationen
+  dim=m.dim;
   return *this;
 }
 
-//// Bin꼛e Operatoren Matrix op Matrix
+//// Bin채re Operatoren Matrix op Matrix
 
 matrix& matrix::operator +=( const matrix& m)
 {
-  int i;
 #ifdef MATDEBUG
   if (   (!is_usable())||(!m.is_usable())
       ||(dim!=m.getrows())||(getcols()!=m.getcols()) ) return *this;
 #endif
-  for(i=0;i<dim;i++) k[i]+=m.k[i];
+  for(int i=0;i<dim;i++) k[i]+=m.k[i];
   return *this;
 }
 
 matrix& matrix::operator -=( const matrix& m)
 {
-  int i;
 #ifdef MATDEBUG
   if (   (!is_usable())||(!m.is_usable())
       ||(dim!=m.getrows())||(getcols()!=m.getcols()) ) return *this;
 #endif
-  for(i=0;i<dim;i++) k[i]-=m.k[i];
+  for(int i=0;i<dim;i++) k[i]-=m.k[i];
   return *this;
 }
 
 matrix& matrix::operator *=( const matrix& m)
 {
-  int i,j;
 #ifdef MATDEBUG
   if (   (!is_usable())||(!m.is_usable())
       ||(getcols()!=m.getrows()) ) return *this;
 #endif
   matrix local( dim , m.getcols() );
-  vector lv(0);
 #ifdef MATDEBUG
   if (!local.is_usable()) return *this;
 #endif
-  for(j=0;j<local.getcols();j++)
+  for(int j=0;j<local.getcols();j++)
     {
-      lv=m.getcolvec(j);
-      for(i=0;i<local.dim;i++) local[i][j]=k[i]*lv;
+      vector lv=m.getcolvec(j);
+      for(int i=0;i<local.dim;i++) local[i][j]=k[i]*lv;
     }
   *this=local;
   return *this;
@@ -143,23 +102,22 @@ matrix operator +( const matrix& m1 ,  const matrix& m2)
 {
   matrix local(m1);
 
-
 #ifdef MATDEBUG
   if (!local.is_usable()) return matrix(0);
 #endif
   local+=m2;
-  return matrix(local);
+  return local;
 }
 
 matrix operator -( const matrix& m1 ,  const matrix& m2)
 {
-matrix local(m1);
+  matrix local(m1);
 
 #ifdef MATDEBUG
   if (!local.is_usable()) return matrix(0);
 #endif
   local-=m2;
-  return matrix(local);
+  return local;
 }
 
 matrix operator *( const matrix& m1 ,  const matrix& m2)
@@ -169,21 +127,29 @@ matrix operator *( const matrix& m1 ,  const matrix& m2)
 
   int c2=m2.getcols();
 
-  matrix local(r1,c2);// components are set to zero
+  matrix local(r1,c2);// Komponenten werden auf Null gesetzt
 
-  int i,j,s;
 #ifdef MATDEBUG
   int r2=m2.getrows();
   if (c1!=r2) return matrix(0);
   if (!local.is_usable()) return matrix(0);
 #endif
-  for(i=0;i<r1;i++)
-    for(j=0;j<c2;j++)
-      for(s=0;s<c1;s++) local[i][j]+=m1[i][s]*m2[s][j]; 
-  return matrix(local);
+  // 2026 Port: Spalten von m2 werden je j nur einmal geholt
+  // (Summenreihenfolge uber s unveraendert -> bitgenaue Kompatibilitaet)
+  for(int j=0;j<c2;j++)
+    {
+      vector lv=m2.getcolvec(j);
+      for(int i=0;i<r1;i++)
+        {
+          scalar acc=0.0;
+          for(int s=0;s<c1;s++) acc+=m1[i][s]*lv[s];
+          local[i][j]=acc;
+        }
+    }
+  return local;
 }
 
-//// Bin꼛e Operatoren Matrix op Vektor
+//// Bin채re Operatoren Matrix op Vektor
 
 vector operator *( const matrix& m ,  const vector& v)
 {
@@ -195,9 +161,8 @@ vector operator *( const matrix& m ,  const vector& v)
 #ifdef MATDEBUG
   if (!local.is_usable()) return vector(0);
 #endif
-  int i;
-  for(i=0;i<m.dim;i++) local[i]=m.k[i]*v;
-  return vector(local);
+  for(int i=0;i<m.dim;i++) local[i]=m.k[i]*v;
+  return local;
 }
 
 vector operator *( const vector& v ,  const matrix& m)
@@ -206,46 +171,39 @@ vector operator *( const vector& v ,  const matrix& m)
   if (  (!m.is_usable())||(!v.is_usable())
       ||(v.getcols()!=m.dim)                ) return vector(0);
 #endif
- vector local(m.getcols());
+  vector local(m.getcols());
 #ifdef MATDEBUG
-  if ( !local.is_usable()) return vector(0);
+  if (!local.is_usable()) return vector(0);
 #endif
-  int i;
-  for(i=0;i<m.getcols();i++) local[i]=v*m.getcolvec(i);
-  return vector(local);
+  for(int i=0;i<m.getcols();i++) local[i]=v*m.getcolvec(i);
+  return local;
 }
 
-//// Binaere Operatoren Matrix op Skalar
+//// Bin채re Operatoren Matrix op Skalar
 
 matrix operator *( const matrix& m , scalar  s)
 {
   matrix local(m);
 
-
 #ifdef MATDEBUG
   if (!local.is_usable()) return matrix(0);
 #endif
-  int i;
-  for(i=0;i<m.dim;i++) local.k[i]=local.k[i]*s;
-  return matrix(local);
+  for(int i=0;i<m.dim;i++) local.k[i]=local.k[i]*s;
+  return local;
 }
 
-
-
-matrix operator *(scalar  s ,  const matrix& m) 
+matrix operator *(scalar  s ,  const matrix& m)
 {
   matrix local(m);
 
 #ifdef MATDEBUG
   if (!local.is_usable()) return matrix(0);
 #endif
-  int i;
-  for(i=0;i<m.dim;i++) local.k[i]=local.k[i]*s;
-  return matrix(local);
+  for(int i=0;i<m.dim;i++) local.k[i]=local.k[i]*s;
+  return local;
 }
 
 //// Zugriffsoperatoren
-
 
 vector  matrix::getcolvec  (int i)  const
 {
@@ -256,19 +214,18 @@ vector  matrix::getcolvec  (int i)  const
 #ifdef MATDEBUG
   if (!local.is_usable()) return vector(0);
 #endif
-  int j;
-  for(j=0;j<dim;j++) local[j]=k[j][i];
-  return vector( local );
+  for(int j=0;j<dim;j++) local[j]=k[j][i];
+  return local;
 }
 
 int     matrix::setcolvec  (int i ,  const vector& v )
 {
 #ifdef MATDEBUG
-  if (   (!is_usable()) || (i<0) || (i>=getcols())
+  if   ((!is_usable()) || (i<0) || (i>=getcols())
       || (v.getcols()!=dim) ) return 0;
 #endif
-  int j;
-  for (j=0;j<dim;j++) k[j][i]=v[j];return 1;
+  for (int j=0;j<dim;j++) k[j][i]=v[j];
+  return 1;
 }
 
 int     matrix::swaprows   (int i , int j )
@@ -283,7 +240,7 @@ int     matrix::swaprows   (int i , int j )
 int     matrix::swapcols   (int i , int j )
 {
 #ifdef MATDEBUG
-  if (   (!is_usable()) || (i<0) || (i>=getcols())
+  if   ((!is_usable()) || (i<0) || (i>=getcols())
       ||                   (j<0) || (j>=getcols()) ) return 0;
 #endif
   return swc(i,j);
@@ -308,7 +265,7 @@ int     matrix::coltimes   (int i , scalar s )
 int     matrix::rowplus    (int i ,  const vector& v)
 {
 #ifdef MATDEBUG
-  if (   (!is_usable()) || (!v.is_usable()) || (getcols()!=v.dim)
+  if (   (!is_usable()) || (!v.is_usable()) || (getcols()!=v.getdim())
       || (i<0) || (i>=dim) ) return 0;
 #endif
   return rp(i,v);
@@ -317,7 +274,7 @@ int     matrix::rowplus    (int i ,  const vector& v)
 int     matrix::colplus    (int i ,  const vector& v)
 {
 #ifdef MATDEBUG
-  if (   (!is_usable()) || (!v.is_usable()) || (dim!=v.dim)
+  if (   (!is_usable()) || (!v.is_usable()) || (dim!=v.getdim())
       || (i<0) || (i>=dim) ) return 0;
 #endif
   return cp(i,v);
@@ -326,7 +283,7 @@ int     matrix::colplus    (int i ,  const vector& v)
 int     matrix::rowminus   (int i ,  const vector& v)
 {
 #ifdef MATDEBUG
-  if (   (!is_usable()) || (!v.is_usable()) || (getcols()!=v.dim)
+  if (   (!is_usable()) || (!v.is_usable()) || (getcols()!=v.getdim())
       || (i<0) || (i>=dim) ) return 0;
 #endif
   return rm(i,v);
@@ -335,30 +292,26 @@ int     matrix::rowminus   (int i ,  const vector& v)
 int     matrix::colminus   (int i ,  const vector& v)
 {
 #ifdef MATDEBUG
-  if (   (!is_usable()) || (!v.is_usable()) || (dim!=v.dim)
+  if (   (!is_usable()) || (!v.is_usable()) || (dim!=v.getdim())
       || (i<0) || (i>=dim) ) return 0;
 #endif
   return cm(i,v);
 }
 
-// Die folgenden geschuetzten Methoden entsprechen den obigen
-// nur lassen sie die zeitintensiven Pruefungen weg
-// obige Routinen rufen die geschuetzten nach Test auf
+// Die folgenden gesch체tzten Methoden entsprechen den obigen
+// nur lassen sie die zeitintensiven Pr체fungen weg
+// obige Routinen rufen die gesch체tzten nach Test auf
 int     matrix::swr   (int i , int j )
 {
-  char swaparray[ sizeof( vector )];
-  // harte Kopie verhindert Kon/Destruktor-Orgien
-
-  memcpy( swaparray , k+i       , sizeof(vector) );
-  memcpy( k+i       , k+j       , sizeof(vector) );
-  memcpy( k+j       , swaparray , sizeof(vector) );
-
+  // 2026 Port: der alte char-Puffer-mit-memcpy-Hack (1994) umging Kon/Destruktoren
+  // und ist UB; vector enthaelt jetzt nur noch std::vector -> Swap ist O(1).
+  std::swap(k[i],k[j]);
   return 1;
 }
 
 int     matrix::swc   (int i , int j )
 {
-  vector swapvec=vector( getcolvec(i) );
+  vector swapvec= getcolvec(i);
   setcolvec( i , getcolvec(j) );
   setcolvec( j , swapvec      );
   return 1;
@@ -367,24 +320,25 @@ int     matrix::swc   (int i , int j )
 int     matrix::rt    (int i , scalar s ) {k[i]=k[i]*s;return 1;}
 int     matrix::ct    (int i , scalar s )
 {
-  int j;for(j=0;j<dim;j++) k[j][i]*=s;return 1;
+  for(int j=0;j<dim;j++) { k[j][i]*=s; }
+  return 1;
 }
 
 int     matrix::rp    (int i ,  const vector& v) {k[i]+=v;return 1;}
 int     matrix::cp    (int i ,  const vector& v)
 {
-  int j;for(j=0;j<dim;j++) k[j][i]+=v.k[j];return 1;
+  for(int j=0;j<dim;j++) { k[j][i]+=v.k[j]; }
+  return 1;
 }
 
 int     matrix::rm    (int i ,  const vector& v) {k[i]-=v;return 1;}
 int     matrix::cm    (int i ,  const vector& v)
 {
-  int j;for(j=0;j<dim;j++) k[j][i]-=v.k[j];return 1;
+  for(int j=0;j<dim;j++) { k[j][i]-=v.k[j]; }
+  return 1;
 }
 
-
-
-//// Unaere Operatoren
+//// Un채re Operatoren
 
 matrix matrix::unity(int d) const // Einheitsmatrix dxd
 {
@@ -392,9 +346,8 @@ matrix matrix::unity(int d) const // Einheitsmatrix dxd
 #ifdef MATDEBUG
   if (!local.is_usable()) return matrix(0);
 #endif
-  int i;
-  for(i=0;i<d;i++) local.k[i][i]=1.0;
-  return matrix(local);
+  for(int i=0;i<d;i++) local.k[i][i]=1.0;
+  return local;
 }
 
 scalar matrix::det() const
@@ -418,7 +371,6 @@ scalar matrix::det() const
     ;
 }
 
-
 matrix matrix::transposed() const
 {
 #ifdef MATDEBUG
@@ -428,12 +380,9 @@ matrix matrix::transposed() const
 #ifdef MATDEBUG
   if (!local.is_usable()) return matrix(0);
 #endif
-  int i;
-  for(i=0;i<local.dim;i++) local[i]=getcolvec(i);
-  return matrix(local);
+  for(int i=0;i<local.dim;i++) local[i]=getcolvec(i);
+  return local;
 }
-
-
 
 matrix matrix::inverted  () const
 {
@@ -451,63 +400,59 @@ matrix matrix::inverted  () const
   int col,row,addrow,dia;
   scalar fac;
 
-
   // Hauptdiagonale != 0
   for(dia=0;dia<dim;dia++)
     if (me[dia][dia]==0.0)
       {
-	for(addrow=0;(me[addrow][dia]==0.0)&&(addrow<dim);addrow++)
-	  assert( addrow<dim );
-	me.rp(dia,me[addrow]);u.rp(dia,u[addrow]);
+        for(addrow=0;(me[addrow][dia]==0.0)&&(addrow<dim);addrow++)
+          assert( addrow<dim );
+        me.rp(dia,me[addrow]);u.rp(dia,u[addrow]);
       }
 
   //Unteres Dreieck auf Null
-  // Schleife 갶er Spalten
-  //   Schleife 갶er Zeilen des unteren Dreiecks
+  // Schleife 체ber Spalten
+  //   Schleife 체ber Zeilen des unteren Dreiecks
   //     Komponenten zu Null
   for(col=0;col<dim-1;col++)
     for(row=col+1;row<dim;row++)
       if (me[row][col]!=0.0)
         {
-	  fac=me[row][col] / me[col][col];
-	  me.rm(row,fac*me[col]); u.rm(row,fac*u[col]);
-	  me[row][col]=0.0; // hilfts ?
+          fac=me[row][col] / me[col][col];
+          me.rm(row,fac*me[col]); u.rm(row,fac*u[col]);
+          me[row][col]=0.0; // hilfts ?
         }
 
   //Oberes Dreieck auf Null
-  // Schleife 갶er Spalten
-  //   Schleife 갶er zeilen des oberen Dreiecks
+  // Schleife 체ber Spalten
+  //   Schleife 체ber Zeilen des oberen Dreiecks
   //     Komponenten zu Null
   for(col=dim-1;col>0;col--)
     for(row=col-1;row>=0;row--)
       if (me[row][col]!=0.0)
         {
-	  fac=me[row][col] / me[col][col];
-	  me.rm(row,fac*me[col]);u.rm(row,fac*u[col]);
-	  me[row][col]=0.0; // hilfts ?
+          fac=me[row][col] / me[col][col];
+          me.rm(row,fac*me[col]);u.rm(row,fac*u[col]);
+          me[row][col]=0.0; // hilfts ?
         }
 
   // Hauptdiagonale normieren
   for(dia=0;dia<dim;dia++)
     {
       fac=me[dia][dia];
-      // me[dia]=me[dia] / fac; // diese Operation ist 갶erfl걌sig,
+      // me[dia]=me[dia] / fac; // diese Operation ist 체berfl체ssig,
       // da die matrix me nicht mehr verwendet wird
       u [dia]=u [dia] / fac;
       // me[dia][dia]=1.0;      // dito
     }
 
-  return u; // matrix( u );
+  return u;
 }
-
-
 
 //// LU Decomposition nach Numerical Recipes in C
 
-
 // this one does the decomposition in place
 // so "*this" is destroyed !!!
-int	matrix::doLUdecomp	(int *indx,scalar *d)
+int matrix::doLUdecomp (int *indx,scalar *d)
 {
   int i,imax=-1,j,l;
   scalar big,dum,sum,temp;
@@ -518,49 +463,47 @@ int	matrix::doLUdecomp	(int *indx,scalar *d)
     {
       big=0.0;
       for(j=0;j<dim;j++)
-	if ((temp=fabs(k[i][j])) >big) big=temp;
+        if ((temp=fabs(k[i][j])) >big) big=temp;
       if (big==0.0) return 1;// singular
       vv[i]=1.0/big;
-    }  
-  
+    }
+
   for(j=0;j<dim;j++)
     {
       for(i=0;i<j;i++)
-	{
-	  sum=k[i][j];
-	  for(l=0;l<i;l++) sum -= k[i][l]*k[l][j];
-	  k[i][j]=sum;
-	}
+        {
+          sum=k[i][j];
+          for(l=0;l<i;l++) sum -= k[i][l]*k[l][j];
+          k[i][j]=sum;
+        }
       big=0.0;
       for(i=j;i<dim;i++)
-	{
-	  sum=k[i][j];
-	  for(l=0;l<j;l++) sum -= k[i][l]*k[l][j];
-	  k[i][j]=sum;
-	  if ((dum=vv[i]*fabs(sum)) >= big) {big=dum;imax=i;}
-	}
+        {
+          sum=k[i][j];
+          for(l=0;l<j;l++) sum -= k[i][l]*k[l][j];
+          k[i][j]=sum;
+          if ((dum=vv[i]*fabs(sum)) >= big) {big=dum;imax=i;}
+        }
       if(j!=imax) {swr(imax,j);*d=-(*d);vv[imax]=j;}
       indx[j]=imax;
       if (k[j][j]==0.0) k[j][j]=1.0E-20;
       if (j!=dim-1)
-	{
-	  dum=1.0/(k[j][j]);
-	  for(i=j+1;i<dim;i++) k[i][j] *= dum;
-	}
+        {
+          dum=1.0/(k[j][j]);
+          for(i=j+1;i<dim;i++) k[i][j] *= dum;
+        }
     }// end of for j -- next column
   return 0; // OK
 } // end of doLUdecomp
 
-
-matrix	matrix::getINVfromLU	(int *indx,scalar *d) 
+matrix matrix::getINVfromLU (int *indx,scalar *d)
 {
-  int i,j;
   matrix y(dim);
   vector col(dim);
 
-  for(j=0;j<dim;j++)
+  for(int j=0;j<dim;j++)
     {
-      for(i=0;i<dim;i++) col[i]=0.0;
+      for(int i=0;i<dim;i++) col[i]=0.0;
       col[j]=1.0;
       backsubst(indx,col);
       y.setcolvec(j,col);
@@ -568,21 +511,17 @@ matrix	matrix::getINVfromLU	(int *indx,scalar *d)
   return y;
 }
 
-scalar	matrix::getDETfromLU	(int *indx,scalar *d) const
+scalar matrix::getDETfromLU (int *indx,scalar *d) const
 {
-  int	j;
-  scalar	det;
-
-  det=*d;
-  for(j=0;j<dim;j++) det*=k[j][j];
+  scalar det=*d;
+  for(int j=0;j<dim;j++) det*=k[j][j];
   return det;
 } // end of getDETfromLU
 
-
-void	matrix::backsubst	(int *indx, const vector& b)
+void matrix::backsubst (int *indx, vector& b)   // b ist bewusst nicht const
 {
-  int	i,ii=-1,ip,j;
-  scalar	sum;
+  int i,ii=-1,ip,j;
+  scalar sum;
 
   for(i=0;i<dim;i++)
     {
@@ -590,7 +529,7 @@ void	matrix::backsubst	(int *indx, const vector& b)
       sum=b[ip];
       b[ip]=b[i];
       if(ii>-1)
-	for(j=ii;j<=i-1;j++) sum-=k[i][j]*b[j];
+        for(j=ii;j<=i-1;j++) sum-=k[i][j]*b[j];
       else if(sum!=0.0) ii=i;
       b[i]=sum;
     }
@@ -602,22 +541,13 @@ void	matrix::backsubst	(int *indx, const vector& b)
     }
 }// end of backsubst
 
-scalar	matrix::getDETandINV	(matrix& newinv) const
+scalar matrix::getDETandINV (matrix& newinv) const
 {
-  int	indx[dim];
-  scalar	d;
+  std::vector<int> indx(dim);   // 2026 Port: war VLA 'int indx[dim]' (nicht standard)
+  scalar d;
 
   matrix LU(*this);
-  if (LU.doLUdecomp(indx,&d)) return 0.0;
-  newinv=LU.getINVfromLU(indx,&d);
-  return LU.getDETfromLU(indx,&d);
+  if (LU.doLUdecomp(indx.data(),&d)) return 0.0;
+  newinv=LU.getINVfromLU(indx.data(),&d);
+  return LU.getDETfromLU(indx.data(),&d);
 } // end of getDETandINV
-
-
-
-
-
-
-
-
-

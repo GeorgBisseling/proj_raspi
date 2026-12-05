@@ -29,8 +29,14 @@
   #define YEND   ((double)+5)
 */
 
+/* 101x101-Punkte-Raster (entspricht somb100/testbild):
 #define CALCX  ((int)101)
 #define CALCY  ((int)101)
+*/
+
+/* 40+1 x 40+1-Punkte-Raster (entspricht somb40): */
+#define CALCX  ((int)41)
+#define CALCY  ((int)41)
 
 struct point { double x,y,z; };
 struct tri   { unsigned long p[3]; };

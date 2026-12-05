@@ -30,7 +30,8 @@ PaintToRegion(Display*       dpy,
               tri*           tri, 
               vector*        nv,
               unsigned long *idx,
-              vector         vz
+              vector         vz,
+              bool           local_rendering
              );
 
 

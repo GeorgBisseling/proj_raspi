@@ -1,7 +1,10 @@
 #include <stdio.h>
+#include <unistd.h>
 #include <stdlib.h>
 #include <stddef.h>
 #include <math.h>
+#include <getopt.h>
+#include <time.h>
 #include "projtype.h"
 #include "projgrph.h"
 #include "projcalc.h"
@@ -32,6 +35,38 @@ int tricompare(const void *ti1 ,const void *ti2)
   return             0;
 }
 
+static const struct option longopts[] =
+  {
+    {"dots",     required_argument, 0, 'd'},
+    {"tris",     required_argument, 0, 't'},
+    {"distance", required_argument, 0, 'D'},
+    {"help",     no_argument,       0, 'h'},
+    {0,0,0,0}
+  };
+
+static int paintframe=0;
+
+
+static int ignxerr(Display*d,XErrorEvent*e)
+{ (void)d; fprintf(stderr,"DBG xerror caught: code=%d req=%d\n",e->error_code,e->request_code); return 0; }
+
+static void writeppm(XImage*im,const char*fn)
+{
+  FILE* pf=fopen(fn,"wb");
+  if(!pf) return;
+  int yy,xx;
+  fprintf(pf,"P6\n%d %d\n255\n",im->width,im->height);
+  for(yy=0;yy<im->height;yy++)
+    for(xx=0;xx<im->width;xx++){
+      unsigned long p=XGetPixel(im,xx,yy);
+      unsigned char rgb[3];
+      rgb[0]=(p>>16)&0xff; rgb[1]=(p>>8)&0xff; rgb[2]=p&0xff;
+      fwrite(rgb,1,3,pf);
+    }
+  fclose(pf);
+  printf("wrote %s\n",fn); fflush(stdout);
+}
+
 int main(int argc , char **argv)
 {
   unsigned long *idx;
@@ -50,7 +85,9 @@ int main(int argc , char **argv)
   matrix wtov(3),vtow(3);
   double focus;
   double phi,theta;
-  double dist;
+  double dist=40;
+  int steps=40;
+  bool local_rendering=false;   /* -s: animation frames over 0..2pi (default 40, as the old 0.05pi increment) */
   double mindistmin,mindistmax,avrdistmin,avrdistmax,maxdistmin,maxdistmax;
   unsigned long piccount;
 
@@ -62,6 +99,32 @@ int main(int argc , char **argv)
   Colormap cmap;
   int pixcol[64];
   Pixmap pmap;
+
+  // command line options
+  {
+    int c;
+    while ( (c=getopt_long(argc,argv,"d:t:D:s:hL",longopts,NULL)) != -1 )
+      switch (c)
+        {
+        case 'd': dtfname = optarg;
+                  break;
+        case 't': trfname = optarg;
+                  break;
+        case 's': if (1!=sscanf(optarg,"%d",&steps) || steps<1)
+                    { fprintf(stderr,"bad --steps: %s\n",optarg);
+                      return 1; }
+                        break;
+        case 'D': if (1!=sscanf(optarg,"%lg",&dist))
+                    { fprintf(stderr,"bad --distance: %s\n",optarg);
+                      return 1; }
+                  break;
+        case 'L': local_rendering=true;break;
+        case 'h': printf("usage: %s [-d dotsfile] [-t trifile] [-D viewingdistance] [-s steps] [-L]\n",argv[0]);
+        printf("   -L  lokale Rasterung: selbst berechnet, 1 XPutImage pro Frame\n");
+                  return 0;
+        default : return 1;
+        }
+  }
 
   // read number of dots and dots themself
   if (0!=(errmsg=ReadDots(dtfname,dtcount,dt)))
@@ -84,7 +147,7 @@ int main(int argc , char **argv)
   avrdist     = (disttype*)        calloc(trcount,sizeof(disttype));
 
   // enough Mem ?
-  if ( (idx==0)||(vdt==0)||(mindist==0)||(maxdist==0)||(avrdist==0) )
+  if ( !idx || !vdt || !mindist || !maxdist || !avrdist )
     {
       printf("Out of Mem\r\n");
       return 1;
@@ -103,6 +166,7 @@ int main(int argc , char **argv)
     XColor               hard;
 
     dpy=XOpenDisplay(NULL);
+    XSetErrorHandler(ignxerr);
     if (dpy==NULL)
       { printf("No Connection to XServer.\n");
 	exit(1);
@@ -110,11 +174,10 @@ int main(int argc , char **argv)
     scr=DefaultScreen(dpy);
     a.bit_gravity=NorthWestGravity;
     a.win_gravity=NorthWestGravity;
-    a.backing_store=Always;
     a.background_pixel=BlackPixel(dpy,scr);
     a.event_mask=0;
     a.override_redirect=False;
-    mask=  CWBitGravity | CWWinGravity | CWBackingStore | CWEventMask 
+    mask=  CWBitGravity | CWWinGravity 
       | CWOverrideRedirect | CWBackPixel ;
     paintwin=XCreateWindow(dpy,RootWindow(dpy,scr),100,400,
 			   XWINX,XWINY,
@@ -155,14 +218,10 @@ int main(int argc , char **argv)
   // initialize triangle index
   for(i=0;i<trcount;i++) idx[i]=i; // only one time needed
 
-  dist=40;
-  if(argc==2)
-    {
-      sscanf(argv[1],"%lg",&dist);
-    }
-
   piccount=0;
-  for(phi=0.0*M_PI;phi<=2.0*M_PI;phi+=0.05*M_PI) // +=0.05 normal
+  struct timespec t_start,t_end;   /* FPS-Messung nur ueber die Mal-Schleife */
+  clock_gettime(CLOCK_MONOTONIC,&t_start);
+  for(phi=0.0;phi<=2.0*M_PI+1e-9;phi+=(2.0*M_PI/steps)) // -s steps over full range
     {
 
       focus=1.5;
@@ -171,6 +230,7 @@ int main(int argc , char **argv)
 
       PolarToKart(vz,1.0,phi,theta);
       BaseFromZ(vx,vy,vz);
+      
 
       eye=dist*vz;
 
@@ -201,8 +261,9 @@ int main(int argc , char **argv)
       ProjectDotsToPlane(dtcount,vdt,focus);
       // paint
       printf("%20s\r","paint");fflush(stdout);
+      paintframe++;
       PaintToRegion(dpy,
-		    /* paintwin, */ (Window)pmap,  
+		    (getenv("PROJDIRECT") ? paintwin : (Window)pmap),  
 		    gc,
 		    cmap,
 		    pixcol,
@@ -213,11 +274,53 @@ int main(int argc , char **argv)
 		    trcount,tr,          // triangles
 		    nv,                  // normvectors
 		    idx,                 // dist.-ordered triangle index
-		    vz                   // for visibility-check via
+		    vz,
+		    // for visibility-check via
 		    // surface orientation of triangles (not yet)
+		    local_rendering      // A3: lokale Rasterung an/aus
 		    );
       printf("%20s\r","blit");fflush(stdout);XFlush(dpy);
-      XCopyArea(dpy,pmap,paintwin,gc,0,0,XWINX,XWINY,0,0);
+      if (!getenv("PROJDIRECT"))
+        XCopyArea(dpy,pmap,paintwin,gc,0,0,XWINX,XWINY,0,0);
+      if (getenv("PROJDUMP") && (paintframe==5 || paintframe==21)) {
+        XFlush(dpy);
+        if (!getenv("PROJDIRECT")) /* pixmap wird nur gefuellt, wenn nicht direct gemalt wird */
+        {
+          XImage* im=XGetImage(dpy,pmap,0,0,XWINX,XWINY,AllPlanes,ZPixmap);
+          if (im)
+          {
+            FILE* pf; char fn[64];
+            snprintf(fn,sizeof fn,"/tmp/render_%02d.ppm",paintframe);
+            if ((pf=fopen(fn,"wb")))
+            {
+              int yy,xx;
+              fprintf(pf,"P6\n%d %d\n255\n",im->width,im->height);
+              for(yy=0;yy<im->height;yy++)
+                for(xx=0;xx<im->width;xx++)
+                {
+                  unsigned long p=XGetPixel(im,xx,yy);
+                  unsigned char rgb[3];
+                  rgb[0]=(p>>16)&0xff; rgb[1]=(p>>8)&0xff; rgb[2]=p&0xff;
+                  fwrite(rgb,1,3,pf);
+                }
+              fclose(pf);
+              printf("wrote %s\n",fn);
+            }
+            XDestroyImage(im);  /* raumt immer auf, fopen-hin oder her */
+          }
+          else printf("dump XGetImage FAILED\n");
+        }
+        XImage* iw=XGetImage(dpy,paintwin,0,0,XWINX,XWINY,AllPlanes,ZPixmap);
+        if (iw)
+        {
+          char wf[64];
+          snprintf(wf,sizeof wf,"/tmp/win_%02d.ppm",paintframe);
+          writeppm(iw,wf);
+          XDestroyImage(iw);    /* raumt immer auf, Schreiben hin oder her */
+        }
+        else printf("window XGetImage FAILED\n");
+        fflush(stdout);
+      }
 
       XFlush(dpy);
       // inc piccount
@@ -241,6 +344,19 @@ int main(int argc , char **argv)
 
     }// end of for any parameter
 
+  clock_gettime(CLOCK_MONOTONIC,&t_end);
+  {
+    double dt=(double)(t_end.tv_sec-t_start.tv_sec)
+             +1e-9*(double)(t_end.tv_nsec-t_start.tv_nsec);
+    if (dt>0.0)
+      printf("rendered %d pictures in %.2f s -> %.1f fps\n",
+             paintframe,dt,(double)paintframe/dt);
+    fflush(stdout);
+  }
+
+  { const char* h=getenv("PROJHOLD");
+    if (h) { int s=atoi(h); if(s>0){ printf("holding window %d s\n",s); fflush(stdout); sleep(s); } }
+  }
   return 0;
 }
 
