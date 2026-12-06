@@ -40,6 +40,11 @@ PaintToRegion(Display*       dpy,
               int            backend        /* see enum render_backend */
              );
 
+/* Frame-Dump nach PPM; Muster mit genau einem %d, Atmung nach Stellenzahl
+   von total; Pixelquelle je Backend: fbuf (-L,-g) bzw. XGetImage (X-Pfad) */
+enum dump_target { DS_PRIMARY=0, DS_WINDOW=1 };
+void DumpFrame(int backend,Display*dpy,Window pri,Window win,
+               const char* pattern,int frame,int total,int target);
 
 #ifdef USE_SDL3
 ////////////////////////////////////////////////////////////////////////////

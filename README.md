@@ -14,6 +14,7 @@ x11proto-kb-dev
 x11proto-render-dev
 x11proto-xext-dev
 libx11-dev
+libsdl3-dev   (optional, enables the -g backend)
 
 
 The 3D models live in proj/data.
@@ -33,6 +34,15 @@ present without any X11 connection). Make picks the backend up automatically via
 pkg-config: with libsdl3-dev installed, -g is available; without it the program
 builds and runs exactly as before. Frames rendered through -g are bit-identical to
 the -L reference frames. This is the portable path to Wayland, Windows and KMS/DRM.
+
+Also new on the SDL3 branch: "-w /path/pic_%d" writes one PPM file per rendered frame
+in every render mode (-g, -L and the X11 primitives path). The single %d in the path
+becomes the frame number, padded to the digit count of the total number of frames
+(41 frames -> 2 digits, 101 frames -> 3). ".ppm" is appended when the pattern has no
+extension. PROJDUMP=1 keeps its old behaviour (frames 5 and 21 into /tmp); internally
+both now share one DumpFrame() function in projgrph.C which picks the pixel source per
+mode: the software framebuffer for -g and -L, XGetImage for the primitives path. Dumped
+frames are bit-identical to the window contents, so md5 comparison across modes works.
 
 Use "./proj -h" to get a short usage hint.
 

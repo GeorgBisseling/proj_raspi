@@ -1,5 +1,6 @@
 #include "projgrph.h"
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 
 #ifdef USE_SDL3
@@ -265,6 +266,59 @@ PaintToRegion(Display*       dpy,
 
   free(vdtx);free(vdty);
 }// PaintToRegion
+
+////////////////////////////////////////////////////////////////////////////
+// Frame-Dumps: -w und PROJDUMP laufen hier zusammen, die modusabhaengige
+// Pixelquelle liegt direkt bei den Zustandsgroessen (fbuf, dpy, Drawables):
+//   RB_LOCAL_X / RB_LOCAL_SDL : fbuf (== Fensterinhalt, MD5-verifiziert)
+//   RB_XPRIM                  : XGetImage auf Pixmap (pri) bzw. Fenster (win)
+static void writeppm_px(const unsigned int* px,const char* fn,int w,int h)
+{
+  FILE* pf=fopen(fn,"wb");
+  if (!pf) { fprintf(stderr,"dump: kann %s nicht oeffnen\n",fn); return; }
+  fprintf(pf,"P6\n%d %d\n255\n",w,h);
+  for (int i=0;i<w*h;i++)
+    { unsigned char rgb[3];
+      unsigned int p=px[i];
+      rgb[0]=(p>>16)&0xff; rgb[1]=(p>>8)&0xff; rgb[2]=p&0xff;
+      fwrite(rgb,1,3,pf); }
+  fclose(pf);
+  printf("wrote %s\n",fn); fflush(stdout);
+}
+
+void DumpFrame(int backend,Display* dpy,Window pri,Window win,
+               const char* pattern,int frame,int total,int target)
+{
+  char fmt[480],fn[512];
+  int fw=0,width=1;
+  for (int t=total;t>=10;t/=10) width++;          // Atmung: Stellen der Gesamtzahl
+  for (const char* s=pattern;*s;)
+    if (*s=='%')
+      { int n=snprintf(fmt+fw,sizeof(fmt)-fw,"%%0%dd",width);
+        if (n<0 || fw+n>=(int)sizeof(fmt)) { fprintf(stderr,"dump: Muster zu lang\n"); return; }
+        fw+=n; s+=2; }
+    else fmt[fw++]=*s++;
+  fmt[fw]=0;
+  snprintf(fn,sizeof fn,fmt,frame);
+  if (!strstr(fn,".ppm")) strncat(fn,".ppm",sizeof(fn)-strlen(fn)-1);
+
+  if (backend!=RB_XPRIM)
+    { if (fbuf) writeppm_px(fbuf,fn,XWINX,XWINY);
+      else fprintf(stderr,"dump: fbuf fehlt\n");
+      return; }
+
+  XFlush(dpy);
+  XImage* im=XGetImage(dpy,(target==DS_WINDOW)?win:pri,0,0,XWINX,XWINY,AllPlanes,ZPixmap);
+  if (!im) { fprintf(stderr,"dump: XGetImage FAILED (%s)\n",fn); return; }
+  int W=im->width,H=im->height;
+  unsigned int* px=(unsigned int*)malloc(sizeof(unsigned int)*W*H);
+  if (!px) { XDestroyImage(im); fprintf(stderr,"dump: kein Speicher\n"); return; }
+  for (int yy=0;yy<H;yy++)
+    for (int xx=0;xx<W;xx++) px[yy*W+xx]=(unsigned int)XGetPixel(im,xx,yy);
+  writeppm_px(px,fn,W,H);
+  free(px);
+  XDestroyImage(im);   /* raumt immer auf, fopen-hin oder her */
+}
 
 ////////////////////////////////////////////////////////////////////////////
 void SetModeAndPalette()

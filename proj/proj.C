@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <math.h>
 #include <getopt.h>
+#include <string.h>
 #include <time.h>
 #include "projtype.h"
 #include "projgrph.h"
@@ -40,6 +41,7 @@ static const struct option longopts[] =
     {"dots",     required_argument, 0, 'd'},
     {"tris",     required_argument, 0, 't'},
     {"distance", required_argument, 0, 'D'},
+    {"write",    required_argument, 0, 'w'},
     {"help",     no_argument,       0, 'h'},
     {0,0,0,0}
   };
@@ -49,23 +51,6 @@ static int paintframe=0;
 
 static int ignxerr(Display*d,XErrorEvent*e)
 { (void)d; fprintf(stderr,"DBG xerror caught: code=%d req=%d\n",e->error_code,e->request_code); return 0; }
-
-static void writeppm(XImage*im,const char*fn)
-{
-  FILE* pf=fopen(fn,"wb");
-  if(!pf) return;
-  int yy,xx;
-  fprintf(pf,"P6\n%d %d\n255\n",im->width,im->height);
-  for(yy=0;yy<im->height;yy++)
-    for(xx=0;xx<im->width;xx++){
-      unsigned long p=XGetPixel(im,xx,yy);
-      unsigned char rgb[3];
-      rgb[0]=(p>>16)&0xff; rgb[1]=(p>>8)&0xff; rgb[2]=p&0xff;
-      fwrite(rgb,1,3,pf);
-    }
-  fclose(pf);
-  printf("wrote %s\n",fn); fflush(stdout);
-}
 
 int main(int argc , char **argv)
 {
@@ -87,6 +72,7 @@ int main(int argc , char **argv)
   double phi,theta;
   double dist=40;
   int steps=40;
+  const char *writepat=NULL; // -w: Muster pro Frame, enthaelt genau ein %d
   bool local_rendering=false;   /* -s: animation frames over 0..2pi (default 40, as the old 0.05pi increment) */
   bool sdl_mode=false;          /* -g: SDL3 backend instead of X11 (implies local rendering) */
   double mindistmin,mindistmax,avrdistmin,avrdistmax,maxdistmin,maxdistmax;
@@ -104,7 +90,7 @@ int main(int argc , char **argv)
   // command line options
   {
     int c;
-    while ( (c=getopt_long(argc,argv,"d:t:D:s:hLg",longopts,NULL)) != -1 )
+    while ( (c=getopt_long(argc,argv,"d:t:D:s:hLgw:",longopts,NULL)) != -1 )
       switch (c)
         {
         case 'd': dtfname = optarg;
@@ -121,9 +107,11 @@ int main(int argc , char **argv)
                   break;
         case 'L': local_rendering=true;break;
         case 'g': sdl_mode=true;break;
-        case 'h': printf("usage: %s [-d dotsfile] [-t trifile] [-D viewingdistance] [-s steps] [-L] [-g]\n",argv[0]);
+        case 'w': writepat=optarg;break;
+        case 'h': printf("usage: %s [-d dotsfile] [-t trifile] [-D viewingdistance] [-s steps] [-L] [-g] [-w PFAD_%%d]\n",argv[0]);
         printf("   -L  lokale Rasterung: selbst berechnet, 1 XPutImage pro Frame\n");
         printf("   -g  SDL3-Backend: lokales Rendering, Fenster+Present ohne X11\n");
+        printf("   -w  PPM-Datei pro Frame; Muster mit genau einem %%d, Atmung nach Frames\n");
         printf("Umgebungsvariablen:\n");
         printf("   SDL_VIDEO_DRIVER   SDL3-Fensterbackend: x11, wayland, kmsdrm, ... (nur mit -g)\n");
         printf("   SDL_RENDER_DRIVER  SDL3-Renderer:     opengl, vulkan, software, ... (nur mit -g)\n");
@@ -133,6 +121,8 @@ int main(int argc , char **argv)
                   return 0;
         default : return 1;
         }
+    if (writepat && !strstr(writepat,"%d"))
+      { fprintf(stderr,"-w Muster ohne %%d: %s\n",writepat); return 1; }
   }
 
   // read number of dots and dots themself
@@ -238,6 +228,7 @@ int main(int argc , char **argv)
   for(i=0;i<trcount;i++) idx[i]=i; // only one time needed
 
   piccount=0;
+  int total_frames=steps+1; // Schleife: 0..2*PI in steps Schritten
   struct timespec t_start,t_end;   /* FPS-Messung nur ueber die Mal-Schleife */
   clock_gettime(CLOCK_MONOTONIC,&t_start);
   for(phi=0.0;phi<=2.0*M_PI+1e-9;phi+=(2.0*M_PI/steps)) // -s steps over full range
@@ -300,77 +291,30 @@ int main(int argc , char **argv)
 		    );
       printf("%20s\r","blit");fflush(stdout);
       if (sdl_mode)
-        {
-          const char* sdump=NULL; char sdn[64];
-          if (getenv("PROJDUMP") && (paintframe==5 || paintframe==21))
-            { snprintf(sdn,sizeof sdn,"/tmp/win_%02d.ppm",paintframe); sdump=sdn; }
-          SDLBackendPresent(sdump);
-        }
+          SDLBackendPresent(NULL);
       else
         {
           XFlush(dpy);
           if (!getenv("PROJDIRECT"))
             XCopyArea(dpy,pmap,paintwin,gc,0,0,XWINX,XWINY,0,0);
         }
-      if (!sdl_mode && getenv("PROJDUMP") && (paintframe==5 || paintframe==21)) {
-        XFlush(dpy);
-        if (!getenv("PROJDIRECT")) /* pixmap wird nur gefuellt, wenn nicht direct gemalt wird */
-        {
-          XImage* im=XGetImage(dpy,pmap,0,0,XWINX,XWINY,AllPlanes,ZPixmap);
-          if (im)
+      // Bildausgaben: -w jeden Frame, PROJDUMP wie bisher Frames 5 und 21
+      {
+        int bk=(sdl_mode?RB_LOCAL_SDL:(local_rendering?RB_LOCAL_X:RB_XPRIM));
+        Window pri=(getenv("PROJDIRECT") ? paintwin : (Window)pmap);
+        if (writepat)
+          DumpFrame(bk,dpy,pri,paintwin,writepat,paintframe,total_frames,DS_PRIMARY);
+        if (getenv("PROJDUMP") && (paintframe==5 || paintframe==21))
           {
-            FILE* pf; char fn[64];
-            snprintf(fn,sizeof fn,"/tmp/render_%02d.ppm",paintframe);
-            if ((pf=fopen(fn,"wb")))
-            {
-              int yy,xx;
-              fprintf(pf,"P6\n%d %d\n255\n",im->width,im->height);
-              for(yy=0;yy<im->height;yy++)
-                for(xx=0;xx<im->width;xx++)
-                {
-                  unsigned long p=XGetPixel(im,xx,yy);
-                  unsigned char rgb[3];
-                  rgb[0]=(p>>16)&0xff; rgb[1]=(p>>8)&0xff; rgb[2]=p&0xff;
-                  fwrite(rgb,1,3,pf);
-                }
-              fclose(pf);
-              printf("wrote %s\n",fn);
-            }
-            XDestroyImage(im);  /* raumt immer auf, fopen-hin oder her */
+            DumpFrame(bk,dpy,pri,paintwin,"/tmp/win_%d",paintframe,99,DS_WINDOW);
+            if (!sdl_mode && !getenv("PROJDIRECT")) /* pixmap nur wenn nicht direct gemalt */
+              DumpFrame(bk,dpy,pri,paintwin,"/tmp/render_%d",paintframe,99,DS_PRIMARY);
           }
-          else printf("dump XGetImage FAILED\n");
-        }
-        XImage* iw=XGetImage(dpy,paintwin,0,0,XWINX,XWINY,AllPlanes,ZPixmap);
-        if (iw)
-        {
-          char wf[64];
-          snprintf(wf,sizeof wf,"/tmp/win_%02d.ppm",paintframe);
-          writeppm(iw,wf);
-          XDestroyImage(iw);    /* raumt immer auf, Schreiben hin oder her */
-        }
-        else printf("window XGetImage FAILED\n");
-        fflush(stdout);
       }
 
       if (!sdl_mode) XFlush(dpy);
       // inc piccount
       printf("\npicture:%8lu\n",++piccount);fflush(stdout);
-
-      // enable to get screendumps
-      if(0)
-	{
-	  char cmd[200];
-	  // using ImageMagick:
-	  // sprintf(cmd, "import -compress RunlengthEncoded -colorspace GRAY -scene %lu -window %lu pictures/picture%04lu.png", piccount,paintwin,piccount);
-
-	  // using the old fashioned xwd (from package x11-apps):
-	  // sprintf(cmd, "xwd -id %u -out pictures/somb%04u.xwd", paintwin, piccount);
-
-	  printf("\n%s",cmd);fflush(stdout);
-
-	  system(cmd);
-	  printf(" DONE \n");fflush(stdout);
-	}
 
     }// end of for any parameter
 
