@@ -70,7 +70,9 @@ int SDLBackendInit(int pixcol[64])
   if (!SDL_Init(SDL_INIT_VIDEO))
     { fprintf(stderr,"SDL_Init: %s\n",SDL_GetError()); return 1; }
   /* SDL3: Texture-Skalierung steht per Default auf NEAREST -> 1:1 pixelgenau */
-  sdl_win=SDL_CreateWindow("proj",XWINX,XWINY,0);
+  // HIDDEN: der X11-Backend legt das Fenster ggf. mit anderem Visual neu an, wenn der
+  // GL-Renderer init wird -> erst danach zeigen, dann sieht man nur EIN Fenster
+  sdl_win=SDL_CreateWindow("proj",XWINX,XWINY,SDL_WINDOW_HIDDEN);
   if (!sdl_win)
     { fprintf(stderr,"SDL_CreateWindow: %s\n",SDL_GetError()); return 1; }
   sdl_ren=SDL_CreateRenderer(sdl_win,NULL);
@@ -80,6 +82,7 @@ int SDLBackendInit(int pixcol[64])
                             SDL_TEXTUREACCESS_STREAMING,XWINX,XWINY);
   if (!sdl_tex)
     { fprintf(stderr,"SDL_CreateTexture: %s\n",SDL_GetError()); return 1; }
+  SDL_ShowWindow(sdl_win);
   printf("SDL3 backend selected: video='%s' render='%s'\n",
          SDL_GetCurrentVideoDriver()?SDL_GetCurrentVideoDriver():"(none)",
          SDL_GetRendererName(sdl_ren)?SDL_GetRendererName(sdl_ren):"(none)");
