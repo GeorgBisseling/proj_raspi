@@ -124,6 +124,12 @@ int main(int argc , char **argv)
         case 'h': printf("usage: %s [-d dotsfile] [-t trifile] [-D viewingdistance] [-s steps] [-L] [-g]\n",argv[0]);
         printf("   -L  lokale Rasterung: selbst berechnet, 1 XPutImage pro Frame\n");
         printf("   -g  SDL3-Backend: lokales Rendering, Fenster+Present ohne X11\n");
+        printf("Umgebungsvariablen:\n");
+        printf("   SDL_VIDEO_DRIVER   SDL3-Fensterbackend: x11, wayland, kmsdrm, ... (nur mit -g)\n");
+        printf("   SDL_RENDER_DRIVER  SDL3-Renderer:     opengl, vulkan, software, ... (nur mit -g)\n");
+        printf("   PROJDUMP=1         schreibt /tmp/render_NN.ppm und /tmp/win_NN.ppm (Frame 5 und 21)\n");
+        printf("   PROJHOLD=N         Fenster am Ende N Sekunden offenhalten\n");
+        printf("   PROJDIRECT=1       X-Pfad: direkt ins Fenster malen statt in den Pixmap (Debug)\n");
                   return 0;
         default : return 1;
         }
