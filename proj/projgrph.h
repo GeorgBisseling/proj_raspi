@@ -12,6 +12,12 @@
 #define SQR(A) ((A)*(A))
 #define TOL    ((double)1.0E-3)
 
+/* Backend switch for PaintToRegion:
+   RB_XPRIM     : X11 primitives (XFillPolygon)      - original path, untouched
+   RB_LOCAL_X   : own rasterizer into fbuf + XPutImage (-L)
+   RB_LOCAL_SDL : own rasterizer into fbuf + SDL3 present (-g), no X11 */
+enum render_backend { RB_XPRIM=0, RB_LOCAL_X=1, RB_LOCAL_SDL=2 };
+
 ////////////////////////////////////////////////////////////////////////////
 void
 PaintToRegion(Display*       dpy,
@@ -31,9 +37,23 @@ PaintToRegion(Display*       dpy,
               vector*        nv,
               unsigned long *idx,
               vector         vz,
-              bool           local_rendering
+              int            backend        /* see enum render_backend */
              );
 
+
+#ifdef USE_SDL3
+////////////////////////////////////////////////////////////////////////////
+/* SDL3 backend (-g), implemented in projgrph.C */
+int  SDLBackendInit(int pixcol[64]);
+void SDLBackendPresent(const char* dumpfn);   /* dumpfn != NULL: readback to PPM */
+void SDLBackendHold(int seconds);
+void SDLBackendQuit(void);
+#else
+static inline int  SDLBackendInit(int*p){ (void)p; return 1; }
+static inline void SDLBackendPresent(const char*d){ (void)d; }
+static inline void SDLBackendHold(int s){ (void)s; }
+static inline void SDLBackendQuit(void){}
+#endif
 
 ////////////////////////////////////////////////////////////////////////////
 void SetModeAndPalette();

@@ -2,6 +2,16 @@
 #include <stdlib.h>
 #include <math.h>
 
+#ifdef USE_SDL3
+#include <SDL3/SDL.h>
+static SDL_Window*   sdl_win=NULL;
+static SDL_Renderer* sdl_ren=NULL;
+static SDL_Texture*  sdl_tex=NULL;
+#endif
+
+static unsigned int* fbuf=NULL;   // Zielbuffer der lokalen Rasterung (file-static: X- und SDL-Pfad)
+static XImage*       img=NULL;
+
 /* A3: flacher Scanline-Dreieckfueller fuer lokale Berechnung.
    Argb ist ein TrueColor-Pixelfeldwert, z.B. aus pixcol[]. */
 static void
@@ -33,6 +43,89 @@ fill_triangle(unsigned int* buf,int w,int h,const XPoint* p,unsigned int argb)
   }
 }
 
+////////////////////////////////////////////////////////////////////////////
+/* SDL3-Backend (-g): Fenster + Present des lokalen Rasterbuffers, ohne X11.
+   XRGB8888 entspricht dem TrueColor-Pixel-Layout von pixcol[] (comp<<16|comp<<8|comp). */
+#ifdef USE_SDL3
+static void writesdlppm(SDL_Surface* s,const char* fn)
+{
+  FILE* pf=fopen(fn,"wb");
+  if(!pf) return;
+  fprintf(pf,"P6\n%d %d\n255\n",s->w,s->h);
+  for(int yy=0;yy<s->h;yy++)
+    for(int xx=0;xx<s->w;xx++)
+    {
+      Uint8 r=0,g=0,b=0,a=0;
+      SDL_ReadSurfacePixel(s,xx,yy,&r,&g,&b,&a);
+      unsigned char rgb[3]; rgb[0]=r; rgb[1]=g; rgb[2]=b;
+      fwrite(rgb,1,3,pf);
+    }
+  fclose(pf);
+  printf("wrote %s\n",fn); fflush(stdout);
+}
+
+int SDLBackendInit(int pixcol[64])
+{
+  (void)pixcol;
+  if (!SDL_Init(SDL_INIT_VIDEO))
+    { fprintf(stderr,"SDL_Init: %s\n",SDL_GetError()); return 1; }
+  /* SDL3: Texture-Skalierung steht per Default auf NEAREST -> 1:1 pixelgenau */
+  sdl_win=SDL_CreateWindow("proj",XWINX,XWINY,0);
+  if (!sdl_win)
+    { fprintf(stderr,"SDL_CreateWindow: %s\n",SDL_GetError()); return 1; }
+  sdl_ren=SDL_CreateRenderer(sdl_win,NULL);
+  if (!sdl_ren)
+    { fprintf(stderr,"SDL_CreateRenderer: %s\n",SDL_GetError()); return 1; }
+  sdl_tex=SDL_CreateTexture(sdl_ren,SDL_PIXELFORMAT_XRGB8888,
+                            SDL_TEXTUREACCESS_STREAMING,XWINX,XWINY);
+  if (!sdl_tex)
+    { fprintf(stderr,"SDL_CreateTexture: %s\n",SDL_GetError()); return 1; }
+  printf("SDL3 backend selected: video='%s' render='%s'\n",
+         SDL_GetCurrentVideoDriver()?SDL_GetCurrentVideoDriver():"(none)",
+         SDL_GetRendererName(sdl_ren)?SDL_GetRendererName(sdl_ren):"(none)");
+  fflush(stdout);
+  return 0;
+}
+
+void SDLBackendPresent(const char* dumpfn)
+{
+  if (!sdl_tex) return;
+  SDL_UpdateTexture(sdl_tex,NULL,fbuf,XWINX*(int)sizeof(unsigned int));
+  SDL_RenderTexture(sdl_ren,sdl_tex,NULL,NULL);
+  if (dumpfn) /* Readback VOR RenderPresent: nachher ist der Backbuffer nicht garantiert */
+    {
+      SDL_Surface* s=SDL_RenderReadPixels(sdl_ren,NULL);
+      if (s) { writesdlppm(s,dumpfn); SDL_DestroySurface(s); }
+      else   { printf("SDL_RenderReadPixels FAILED: %s\n",SDL_GetError()); }
+    }
+  SDL_RenderPresent(sdl_ren);
+  SDL_Event e;
+  while (SDL_PollEvent(&e)) { } /* Fenster reagiert waehrend der Animation */
+}
+
+void SDLBackendHold(int seconds)
+{
+  Uint64 until=SDL_GetTicks()+(Uint64)seconds*1000;
+  int running=1;
+  while (running && SDL_GetTicks()<until)
+    {
+      SDL_Event e;
+      while (SDL_WaitEventTimeout(&e,100))
+        if (e.type==SDL_EVENT_QUIT || e.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+          running=0;
+    }
+}
+
+void SDLBackendQuit(void)
+{
+  if (sdl_tex) SDL_DestroyTexture(sdl_tex);
+  if (sdl_ren) SDL_DestroyRenderer(sdl_ren);
+  if (sdl_win) SDL_DestroyWindow(sdl_win);
+  sdl_tex=NULL; sdl_ren=NULL; sdl_win=NULL;
+  SDL_Quit();
+}
+#endif /* USE_SDL3 */
+
 void
 PaintToRegion(Display*       dpy,
 	      Window         R,
@@ -51,9 +144,10 @@ PaintToRegion(Display*       dpy,
               vector*        nv,
               unsigned long *idx,
               vector         vz,
-	      bool           local_rendering
+	      int            backend
 	      )
 {
+  bool local_rendering = (backend!=RB_XPRIM);
   unsigned long i,j;
   double        color;
   double        GRSIZEX,GRSIZEY,GRSIZEX2,GRSIZEY2;
@@ -62,15 +156,13 @@ PaintToRegion(Display*       dpy,
   vector        mlight;
   XPoint	      points[4];
 
-  static unsigned int* fbuf=NULL;   // Zielbuffer der lokalen Rasterung
-  static XImage*       img=NULL;
-  if (local_rendering && DefaultDepth(dpy,DefaultScreen(dpy))<24)
+  if (backend==RB_LOCAL_X && DefaultDepth(dpy,DefaultScreen(dpy))<24)
   {
     static int warned=0;
     if (!warned)
       { printf("local_rendering needs TrueColor (depth>=24), falling back to X primitives\n");
         warned=1; }
-    local_rendering=0;
+    local_rendering=false; backend=RB_XPRIM;
   }
   // Clear Drawable
   if (!local_rendering)
@@ -82,12 +174,11 @@ PaintToRegion(Display*       dpy,
   else
   {
     if (!fbuf)
-      {
-        fbuf=(unsigned int*)calloc((size_t)XWINX*XWINY,sizeof(unsigned int));
-        img=XCreateImage(dpy,DefaultVisual(dpy,DefaultScreen(dpy)),
-                         DefaultDepth(dpy,DefaultScreen(dpy)),ZPixmap,0,
-                         (char*)fbuf,XWINX,XWINY,32,0);
-      }
+      fbuf=(unsigned int*)calloc((size_t)XWINX*XWINY,sizeof(unsigned int));
+    if (backend==RB_LOCAL_X && !img)
+      img=XCreateImage(dpy,DefaultVisual(dpy,DefaultScreen(dpy)),
+                       DefaultDepth(dpy,DefaultScreen(dpy)),ZPixmap,0,
+                       (char*)fbuf,XWINX,XWINY,32,0);
     for (int i=0;i<XWINX*XWINY;i++) fbuf[i]=(unsigned int)pixcol[0];
   }
 
@@ -160,13 +251,13 @@ PaintToRegion(Display*       dpy,
       {
         XSetForeground(dpy,gc,pixcol[(int)color]);
         XFillPolygon(dpy,R,gc,points,3,Convex,CoordModeOrigin);
+	// XDrawLines  (dpy,R,gc,points,4       ,CoordModeOrigin);
+	// XDrawPoint  (dpy,R,gc,points[0].x,points[0].y);
       }
-      // XDrawLines  (dpy,R,gc,points,4       ,CoordModeOrigin);
-      // XDrawPoint  (dpy,R,gc,points[0].x,points[0].y);
     }// for i
 
-  // lokales Rendering liefert pro Frame genau EINEN X-Request
-  if (local_rendering)
+  // lokales Rendering mit X-Praesentation liefert pro Frame genau EINEN X-Request
+  if (backend==RB_LOCAL_X)
     XPutImage(dpy,R,gc,img,0,0,0,0,XWINX,XWINY);
 
   free(vdtx);free(vdty);

@@ -88,6 +88,7 @@ int main(int argc , char **argv)
   double dist=40;
   int steps=40;
   bool local_rendering=false;   /* -s: animation frames over 0..2pi (default 40, as the old 0.05pi increment) */
+  bool sdl_mode=false;          /* -g: SDL3 backend instead of X11 (implies local rendering) */
   double mindistmin,mindistmax,avrdistmin,avrdistmax,maxdistmin,maxdistmax;
   unsigned long piccount;
 
@@ -103,7 +104,7 @@ int main(int argc , char **argv)
   // command line options
   {
     int c;
-    while ( (c=getopt_long(argc,argv,"d:t:D:s:hL",longopts,NULL)) != -1 )
+    while ( (c=getopt_long(argc,argv,"d:t:D:s:hLg",longopts,NULL)) != -1 )
       switch (c)
         {
         case 'd': dtfname = optarg;
@@ -119,8 +120,10 @@ int main(int argc , char **argv)
                       return 1; }
                   break;
         case 'L': local_rendering=true;break;
-        case 'h': printf("usage: %s [-d dotsfile] [-t trifile] [-D viewingdistance] [-s steps] [-L]\n",argv[0]);
+        case 'g': sdl_mode=true;break;
+        case 'h': printf("usage: %s [-d dotsfile] [-t trifile] [-D viewingdistance] [-s steps] [-L] [-g]\n",argv[0]);
         printf("   -L  lokale Rasterung: selbst berechnet, 1 XPutImage pro Frame\n");
+        printf("   -g  SDL3-Backend: lokales Rendering, Fenster+Present ohne X11\n");
                   return 0;
         default : return 1;
         }
@@ -159,6 +162,7 @@ int main(int argc , char **argv)
   // SetModeAndPalette();
 
   // get a Connection to XServer, a Window paintwin with BStore  and select Mouse Clicks
+  if (!sdl_mode)
   {
     XSetWindowAttributes a;
     int                  mask;
@@ -204,6 +208,15 @@ int main(int argc , char **argv)
 
     XSetLineAttributes(dpy,gc,2,LineSolid,CapButt,JoinMiter);
   }
+  if (sdl_mode)
+    {
+      dpy=NULL; scr=0; paintwin=0; gc=NULL; cmap=0; pmap=0;
+      /* palette: matches XAllocColor on a TrueColor visual exactly (probe: comp=color*4) */
+      for(int color=0;color<64;color++)
+        { int comp=(int)color*4; pixcol[color]=(comp<<16)|(comp<<8)|comp; }
+      if (SDLBackendInit(pixcol))
+        { printf("SDL3 backend unavailable (binary built without libsdl3?)\n"); return 1; }
+    }
 
   // Calc nv
   printf("calc %lu normals\n",trcount);
@@ -277,12 +290,23 @@ int main(int argc , char **argv)
 		    vz,
 		    // for visibility-check via
 		    // surface orientation of triangles (not yet)
-		    local_rendering      // A3: lokale Rasterung an/aus
+		    (sdl_mode?RB_LOCAL_SDL:(local_rendering?RB_LOCAL_X:RB_XPRIM))  // Backend-Wahl
 		    );
-      printf("%20s\r","blit");fflush(stdout);XFlush(dpy);
-      if (!getenv("PROJDIRECT"))
-        XCopyArea(dpy,pmap,paintwin,gc,0,0,XWINX,XWINY,0,0);
-      if (getenv("PROJDUMP") && (paintframe==5 || paintframe==21)) {
+      printf("%20s\r","blit");fflush(stdout);
+      if (sdl_mode)
+        {
+          const char* sdump=NULL; char sdn[64];
+          if (getenv("PROJDUMP") && (paintframe==5 || paintframe==21))
+            { snprintf(sdn,sizeof sdn,"/tmp/win_%02d.ppm",paintframe); sdump=sdn; }
+          SDLBackendPresent(sdump);
+        }
+      else
+        {
+          XFlush(dpy);
+          if (!getenv("PROJDIRECT"))
+            XCopyArea(dpy,pmap,paintwin,gc,0,0,XWINX,XWINY,0,0);
+        }
+      if (!sdl_mode && getenv("PROJDUMP") && (paintframe==5 || paintframe==21)) {
         XFlush(dpy);
         if (!getenv("PROJDIRECT")) /* pixmap wird nur gefuellt, wenn nicht direct gemalt wird */
         {
@@ -322,7 +346,7 @@ int main(int argc , char **argv)
         fflush(stdout);
       }
 
-      XFlush(dpy);
+      if (!sdl_mode) XFlush(dpy);
       // inc piccount
       printf("\npicture:%8lu\n",++piccount);fflush(stdout);
 
@@ -355,8 +379,10 @@ int main(int argc , char **argv)
   }
 
   { const char* h=getenv("PROJHOLD");
-    if (h) { int s=atoi(h); if(s>0){ printf("holding window %d s\n",s); fflush(stdout); sleep(s); } }
+    if (h) { int s=atoi(h); if(s>0){ printf("holding window %d s\n",s); fflush(stdout);
+             if (sdl_mode) SDLBackendHold(s); else sleep(s); } }
   }
+  if (sdl_mode) SDLBackendQuit();
   return 0;
 }
 

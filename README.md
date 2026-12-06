@@ -28,6 +28,12 @@ The program should now work not only on 32 bit and 64 bit Raspberry Pis but on a
 
 WSL should also be fine.
 
+New on the SDL3 branch: the -g flag runs the local renderer through SDL3 (window and
+present without any X11 connection). Make picks the backend up automatically via
+pkg-config: with libsdl3-dev installed, -g is available; without it the program
+builds and runs exactly as before. Frames rendered through -g are bit-identical to
+the -L reference frames. This is the portable path to Wayland, Windows and KMS/DRM.
+
 Use "./proj -h" to get a short usage hint.
 
 Enjoy!
