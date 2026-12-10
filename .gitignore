@@ -9,3 +9,12 @@ proj/calc/calc.o
 callgrind.out.*
 tools/optmath/lintest
 proj/proj
+
+# calc build products
+proj/calc/calc
+proj/calc/calcappl
+proj/calc/calcpola
+proj/calc/calcrast
+proj/calc/calctime
+proj/calc/force
+proj/calc/*.o

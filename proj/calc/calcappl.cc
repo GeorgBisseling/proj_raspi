@@ -151,11 +151,11 @@ int main()
 
   for(xs=0;xs<CALCX;xs++)
     {
-      x=XSTART+xs*(XEND-XSTART)/CALCX;
+      x=XSTART+xs*((XEND-XSTART)/(CALCX-1));
       printf("current x %8d\r",xs);
       for(ys=0;ys<CALCY;ys++)
 	{
-	  y=YSTART+ys*(YEND-YSTART)/CALCY;
+	  y=YSTART+ys*((YEND-YSTART)/(CALCY-1));
 	  dt[xs][ys].x=x-XCENTER;
 	  dt[xs][ys].y=y-YCENTER;
 	  dt[xs][ys].z=iterate( x , y);
@@ -167,8 +167,6 @@ int main()
 
   CalcSquare(0,CALCX-1,0,CALCY-1,1);
 
-  dotindex++;
-  triindex++;
   fseek(dtfp,0,0);
   fseek(trfp,0,0);
   fwrite(&dotindex,sizeof(dotindex),1,dtfp);

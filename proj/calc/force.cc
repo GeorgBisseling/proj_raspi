@@ -95,7 +95,7 @@ int main()
 
   trfp=fopen(trfname,"wb");
 
-  if (trfp==0) { printf("couldn't open %s for Write.\r\n", dtfname);
+  if (trfp==0) { printf("couldn't open %s for Write.\r\n", trfname);
     return 1;
   }
 

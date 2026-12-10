@@ -1,7 +1,7 @@
 LINEAR		=../../tools/optmath/
 INC		=-I$(LINEAR)
 CFLAGS		=-Wall -O3
-PROGS		=calc calcappl calcpola force calctime
+PROGS		=calc calcappl calcpola calcrast force calctime
 
 all:		$(PROGS)
 

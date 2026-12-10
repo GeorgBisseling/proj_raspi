@@ -3,6 +3,10 @@
 #include "vectors.h"
 #include "matrices.h"
 
+#ifndef PI
+#define PI 3.14159265358979323846
+#endif
+
 #define XSTART ((double)-1)
 #define XEND   ((double)+1)
 #define YSTART ((double)-1)
@@ -44,7 +48,7 @@ int main()
 
   dtfp=fopen(dtfname,"wb");
 
-  if (dtfp==0) { printf("couldn't open %s for Write.\r\n", dtfp);
+  if (dtfp==0) { printf("couldn't open %s for Write.\r\n", dtfname);
     return 1;
   }
 
@@ -69,7 +73,7 @@ int main()
 
   trfp=fopen(trfname,"wb");
 
-  if (trfp==0) { printf("couldn't open %s for Write.\r\n", dtfp);
+  if (trfp==0) { printf("couldn't open %s for Write.\r\n", trfname);
     return 1;
   }
 

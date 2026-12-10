@@ -9,9 +9,11 @@
 #define SIGMA           ((double)    10.000)
 #define R               ((double)    28.000)
 
-#define A               ((double)     0.398)
-#define B               ((double)     2.000)
-#define C               ((double)     4.000)
+/* Lorenz-Konstanten dieser Umformung: a=0.28, b=1, c=12.5
+   entspricht sigma=10, rho=28, beta=8/3 (siehe SIGMA/R oben) */
+#define A               ((double)     0.280)
+#define B               ((double)     1.000)
+#define C               ((double)    12.500)
 
 int main(int argc,char** arg)
 {
@@ -86,9 +88,14 @@ int main(int argc,char** arg)
   z2  = -2.0 ;
   z3  = 0.5510;
 
-  sscanf(arg[1],"%lg",&z1);
-  sscanf(arg[2],"%lg",&z2);
-  sscanf(arg[3],"%lg",&z3);
+  if (argc>=4) {
+    sscanf(arg[1],"%lg",&z1);
+    sscanf(arg[2],"%lg",&z2);
+    sscanf(arg[3],"%lg",&z3);
+  } else if (argc>1) {
+    printf("usage: %s [z1 z2 z3]  (defaults: 20 -2 0.551)\r\n", arg[0]);
+    return 1;
+  }
 
   t   =  0.00;
   dt  =    DT;
@@ -124,6 +131,9 @@ int main(int argc,char** arg)
 	  dz1 =   -z2-z3;
 	  dz2 =   z1+A*z2;
 	  dz3 =   B+z3*(z1-C);
+	  z1+=dt*dz1;
+	  z2+=dt*dz2;
+	  z3+=dt*dz3;
 	  t+=dt;
 	}
     }
