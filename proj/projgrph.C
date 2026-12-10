@@ -44,6 +44,26 @@ fill_triangle(unsigned int* buf,int w,int h,const XPoint* p,unsigned int argb)
   }
 }
 
+/* A3b: Bresenham-Linienrasterer fuer index-degenerierte Dreiecke
+   (Polylinien-/Punktprimitiven, z.B. calctime-Attraktordaten). */
+static void
+draw_line(unsigned int* buf,int w,int h,const XPoint* p0,const XPoint* p1,unsigned int argb)
+{
+  int x=p0->x,y=p0->y;
+  int x1=p1->x,y1=p1->y;
+  int dx=abs(x1-x), sx=x<x1?1:-1;
+  int dy=-abs(y1-y), sy=y<y1?1:-1;
+  int err=dx+dy;
+  for (;;)
+  {
+    if (x>=0 && x<w && y>=0 && y<h) buf[(size_t)y*w+x]=argb;
+    if (x==x1 && y==y1) break;
+    int e2=2*err;
+    if (e2>=dy){ err+=dy; x+=sx; }
+    if (e2<=dx){ err+=dx; y+=sy; }
+  }
+}
+
 ////////////////////////////////////////////////////////////////////////////
 /* SDL3-Backend (-g): Fenster + Present des lokalen Rasterbuffers, ohne X11.
    XRGB8888 entspricht dem TrueColor-Pixel-Layout von pixcol[] (comp<<16|comp<<8|comp). */
@@ -249,12 +269,23 @@ PaintToRegion(Display*       dpy,
       if (color< 1.0) color= 1.0;
       else {if (color>63.0) color=63.0;}
       // die Aufspaltung erfolgt erst hier, an der Ausgabe selbst:
+      // Index-degenerierte Dreiecke sind Polylinien-/Punktprimitiven
+      // (calctime-Attraktordaten): Fuellen ergaebe nichts, also mit
+      // Linien-/Punktprimitiven malen (die verworfene XDrawLines-Variante).
+      int degen = (tr[i].p[0]==tr[i].p[1] || tr[i].p[1]==tr[i].p[2] || tr[i].p[0]==tr[i].p[2]);
+      int pointlike = (tr[i].p[0]==tr[i].p[1] && tr[i].p[1]==tr[i].p[2]);
       if (local_rendering)
-        fill_triangle(fbuf,XWINX,XWINY,points,(unsigned int)pixcol[(int)color]);
+      {
+        if (pointlike) draw_line(fbuf,XWINX,XWINY,&points[0],&points[0],(unsigned int)pixcol[(int)color]);
+        else if (degen) draw_line(fbuf,XWINX,XWINY,&points[0],&points[2],(unsigned int)pixcol[(int)color]);
+        else fill_triangle(fbuf,XWINX,XWINY,points,(unsigned int)pixcol[(int)color]);
+      }
       else
       {
         XSetForeground(dpy,gc,pixcol[(int)color]);
-        XFillPolygon(dpy,R,gc,points,3,Convex,CoordModeOrigin);
+        if (pointlike) XDrawPoint(dpy,R,gc,points[0].x,points[0].y);
+        else if (degen) XDrawLines(dpy,R,gc,points,4,CoordModeOrigin);
+        else XFillPolygon(dpy,R,gc,points,3,Convex,CoordModeOrigin);
 	// XDrawLines  (dpy,R,gc,points,4       ,CoordModeOrigin);
 	// XDrawPoint  (dpy,R,gc,points[0].x,points[0].y);
       }
