@@ -103,7 +103,8 @@ proj.o: proj.C /usr/include/stdc-predef.h /usr/include/stdio.h \
  /usr/include/c++/15/tr1/poly_hermite.tcc \
  /usr/include/c++/15/tr1/poly_laguerre.tcc \
  /usr/include/c++/15/tr1/riemann_zeta.tcc /usr/include/getopt.h \
- /usr/include/x86_64-linux-gnu/bits/getopt_ext.h /usr/include/time.h \
+ /usr/include/x86_64-linux-gnu/bits/getopt_ext.h /usr/include/string.h \
+ /usr/include/strings.h /usr/include/time.h \
  /usr/include/x86_64-linux-gnu/bits/time.h \
  /usr/include/x86_64-linux-gnu/bits/timex.h \
  /usr/include/x86_64-linux-gnu/bits/types/struct_tm.h \
@@ -549,4 +550,5 @@ projgrph.o: projgrph.C /usr/include/stdc-predef.h projgrph.h \
  /usr/include/x86_64-linux-gnu/bits/uio_lim.h /usr/include/X11/X.h \
  /usr/include/X11/Xlib.h /usr/include/X11/Xfuncproto.h \
  /usr/include/X11/Xosdefs.h /usr/include/X11/Xutil.h \
- /usr/include/X11/keysym.h /usr/include/X11/keysymdef.h
+ /usr/include/X11/keysym.h /usr/include/X11/keysymdef.h \
+ /usr/include/string.h /usr/include/strings.h
